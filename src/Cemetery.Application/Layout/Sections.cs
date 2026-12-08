@@ -58,8 +58,6 @@ public sealed class RemoveSectionHandler(
         _ = caller.OrganizationId;
         var section = await layouts.FindSectionAsync(command.SectionId, cancellationToken).ConfigureAwait(false)
             ?? throw new NotFoundException("section.not_found");
-        if (await layouts.SectionHasClosedSiteAsync(section.Id, cancellationToken).ConfigureAwait(false))
-            throw new ConflictException("section.in_use");
         await layouts.RemoveSectionAsync(section, cancellationToken).ConfigureAwait(false);
         await unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return true;

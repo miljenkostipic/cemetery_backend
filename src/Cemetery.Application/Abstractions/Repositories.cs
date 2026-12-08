@@ -50,8 +50,6 @@ public interface ILayoutRepository
 
     Task<bool> SectionCodeExistsAsync(Guid cemeteryId, string code, CancellationToken cancellationToken);
 
-    Task<bool> SectionHasClosedSiteAsync(Guid sectionId, CancellationToken cancellationToken);
-
     Task RemoveSectionAsync(Section section, CancellationToken cancellationToken);
 
     Task AddRowAsync(GraveRow row, CancellationToken cancellationToken);
