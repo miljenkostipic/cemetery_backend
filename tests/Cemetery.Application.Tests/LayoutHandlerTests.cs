@@ -166,7 +166,6 @@ public sealed class LayoutHandlerTests
         var section = Section.Add(tenant, Guid.CreateVersion7(), "Field A", "A", null);
         var layouts = Substitute.For<ILayoutRepository>();
         layouts.FindSectionAsync(section.Id, Arg.Any<CancellationToken>()).Returns(section);
-        layouts.SectionHasClosedSiteAsync(section.Id, Arg.Any<CancellationToken>()).Returns(false);
         var unitOfWork = Substitute.For<IUnitOfWork>();
         var handler = new RemoveSectionHandler(Callers.For(tenant, MembershipRole.CemeteryClerk), layouts, unitOfWork);
 
@@ -178,18 +177,20 @@ public sealed class LayoutHandlerTests
     }
 
     [Fact]
-    public async Task A_section_with_a_closed_grave_cannot_be_removed()
+    public async Task A_section_with_a_closed_grave_can_be_removed()
     {
         var tenant = Guid.CreateVersion7();
         var section = Section.Add(tenant, Guid.CreateVersion7(), "Field A", "A", null);
         var layouts = Substitute.For<ILayoutRepository>();
         layouts.FindSectionAsync(section.Id, Arg.Any<CancellationToken>()).Returns(section);
-        layouts.SectionHasClosedSiteAsync(section.Id, Arg.Any<CancellationToken>()).Returns(true);
-        var handler = new RemoveSectionHandler(Callers.For(tenant, MembershipRole.CemeteryClerk), layouts, Substitute.For<IUnitOfWork>());
+        var unitOfWork = Substitute.For<IUnitOfWork>();
+        var handler = new RemoveSectionHandler(Callers.For(tenant, MembershipRole.CemeteryClerk), layouts, unitOfWork);
 
-        var error = await Assert.ThrowsAsync<ConflictException>(() => handler.Handle(new RemoveSection(section.Id), CancellationToken.None));
+        var removed = await handler.Handle(new RemoveSection(section.Id), CancellationToken.None);
 
-        Assert.Equal("section.in_use", error.Code);
+        Assert.True(removed);
+        await layouts.Received(1).RemoveSectionAsync(section, Arg.Any<CancellationToken>());
+        await unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]

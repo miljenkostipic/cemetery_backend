@@ -34,16 +34,79 @@ internal sealed class LayoutRepository(CemeteryDbContext db) : ILayoutRepository
     public Task<bool> SectionCodeExistsAsync(Guid cemeteryId, string code, CancellationToken cancellationToken) =>
         db.Sections.AnyAsync(entity => entity.CemeteryId == cemeteryId && entity.Code == code, cancellationToken);
 
-    public Task<bool> SectionHasClosedSiteAsync(Guid sectionId, CancellationToken cancellationToken) =>
-        db.GraveSites.AnyAsync(entity => entity.SectionId == sectionId && entity.Closed, cancellationToken);
-
     public async Task RemoveSectionAsync(Section section, CancellationToken cancellationToken)
     {
-        var sites = await db.GraveSites.Where(entity => entity.SectionId == section.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
-        var rows = await db.GraveRows.Where(entity => entity.SectionId == section.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var sites = await db.GraveSites.Where(site => site.SectionId == section.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+        await RemoveRecordsAsync(sites.Select(site => site.Id).ToArray(), cancellationToken).ConfigureAwait(false);
+        var rows = await db.GraveRows.Where(row => row.SectionId == section.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
         db.GraveSites.RemoveRange(sites);
         db.GraveRows.RemoveRange(rows);
         db.Sections.Remove(section);
+    }
+
+    private async Task RemoveRecordsAsync(Guid[] siteIds, CancellationToken cancellationToken)
+    {
+        if (siteIds.Length == 0)
+            return;
+
+        await RemoveWorkAsync(siteIds, cancellationToken).ConfigureAwait(false);
+        await RemoveBillingAsync(siteIds, cancellationToken).ConfigureAwait(false);
+        await RemoveRightsAsync(siteIds, cancellationToken).ConfigureAwait(false);
+        await RemoveRegisterAsync(siteIds, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task RemoveWorkAsync(Guid[] siteIds, CancellationToken cancellationToken)
+    {
+        var orders = await db.WorkOrders.Where(order => siteIds.Contains(order.GraveSiteId)).ToListAsync(cancellationToken).ConfigureAwait(false);
+        await RemovePhotosAsync(orders.Select(order => order.Id).ToArray(), cancellationToken).ConfigureAwait(false);
+        db.WorkOrders.RemoveRange(orders);
+        var permits = await db.MonumentPermits.Where(permit => siteIds.Contains(permit.GraveSiteId)).ToListAsync(cancellationToken).ConfigureAwait(false);
+        db.MonumentPermits.RemoveRange(permits);
+    }
+
+    private async Task RemovePhotosAsync(Guid[] orderIds, CancellationToken cancellationToken)
+    {
+        if (orderIds.Length == 0)
+            return;
+
+        var photos = await db.WorkOrderPhotos.Where(photo => orderIds.Contains(photo.WorkOrderId)).ToListAsync(cancellationToken).ConfigureAwait(false);
+        db.WorkOrderPhotos.RemoveRange(photos);
+    }
+
+    private async Task RemoveBillingAsync(Guid[] siteIds, CancellationToken cancellationToken)
+    {
+        var charges = await db.Charges.Where(charge => siteIds.Contains(charge.GraveSiteId)).ToListAsync(cancellationToken).ConfigureAwait(false);
+        await RemovePaymentsAsync(charges.Select(charge => charge.Id).ToArray(), cancellationToken).ConfigureAwait(false);
+        db.Charges.RemoveRange(charges);
+    }
+
+    private async Task RemovePaymentsAsync(Guid[] chargeIds, CancellationToken cancellationToken)
+    {
+        if (chargeIds.Length == 0)
+            return;
+
+        var payments = await db.Payments.Where(payment => chargeIds.Contains(payment.ChargeId)).ToListAsync(cancellationToken).ConfigureAwait(false);
+        db.Payments.RemoveRange(payments);
+    }
+
+    private async Task RemoveRightsAsync(Guid[] siteIds, CancellationToken cancellationToken)
+    {
+        var rights = await db.GraveRights.Include(right => right.Shares).Where(right => siteIds.Contains(right.GraveSiteId)).ToListAsync(cancellationToken).ConfigureAwait(false);
+        db.GraveRights.RemoveRange(rights);
+        var documents = await db.SiteDocuments.Where(document => siteIds.Contains(document.GraveSiteId)).ToListAsync(cancellationToken).ConfigureAwait(false);
+        db.SiteDocuments.RemoveRange(documents);
+        var reservations = await db.Reservations.Where(reservation => siteIds.Contains(reservation.GraveSiteId)).ToListAsync(cancellationToken).ConfigureAwait(false);
+        db.Reservations.RemoveRange(reservations);
+    }
+
+    private async Task RemoveRegisterAsync(Guid[] siteIds, CancellationToken cancellationToken)
+    {
+        var requests = await db.OfficeRequests.Where(request => request.GraveSiteId != null && siteIds.Contains(request.GraveSiteId.Value)).ToListAsync(cancellationToken).ConfigureAwait(false);
+        db.OfficeRequests.RemoveRange(requests);
+        var funerals = await db.Funerals.Where(funeral => siteIds.Contains(funeral.GraveSiteId)).ToListAsync(cancellationToken).ConfigureAwait(false);
+        db.Funerals.RemoveRange(funerals);
+        var interments = await db.Interments.Where(interment => siteIds.Contains(interment.GraveSiteId)).ToListAsync(cancellationToken).ConfigureAwait(false);
+        db.Interments.RemoveRange(interments);
     }
 
     public Task AddRowAsync(GraveRow row, CancellationToken cancellationToken)
